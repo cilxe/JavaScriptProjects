@@ -4,9 +4,9 @@
 // @namespace    https://github.com/
 // @icon         https://github.githubassets.com/favicons/favicon.png
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
-// @updateURL    https://github.com/cilxe/JavaScriptProjects/raw/refs/heads/main/Quicklook-releases-on-Github-repos.user.js
+// @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.2
+// @version      1.2.3
 // @description  在 GitHub 仓库主页 Public 标签右侧增加 Releases 按钮，点击居中弹窗显示 Release 页内容（随主页预加载）
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @author       cilxe
