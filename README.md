@@ -6,7 +6,7 @@ Clean most websites' common tracking contents and additional cleaning on the spe
 [Direct-Link](https://github.com/cilxe/JavaScriptProjects/blob/main/Direct-Link.js)  
 Replace the redirecting links with direct links  
 
-[Quciklook releases on Github Repos](https://github.com/cilxe/JavaScriptProjects/blob/main/github-releases-modal.user.js)  
+[Quciklook releases on Github Repos](https://github.com/cilxe/JavaScriptProjects/blob/main/Quciklook-releases-on-Github-repos.user.js)  
 Quick-look a repository's releases from its home page: a Releases button next to Public opens a centered modal (preloaded with the home page) with a Releases/Tags navigation drawer.
 
 [ReturnScrollable](https://github.com/cilxe/JavaScriptProjects/blob/main/ReturnScrollable.js)  
