@@ -1,14 +1,16 @@
 // ==UserScript==
 // @name         Quicklook releases on Github Repos
 // @name:en      Quicklook releases on Github Repos
+// @name:zh-CN   在 GitHub 仓库上快速查看 Releases
 // @namespace    https://github.com/
 // @icon         https://github.githubassets.com/favicons/favicon.png
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.4
+// @version      1.2.5
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
+// @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
 // @author       cilxe
 // @match        https://github.com/*/*
 // @run-at       document-idle
