@@ -4,7 +4,7 @@
 // @namespace    https://github.com/
 // @icon         https://github.githubassets.com/favicons/favicon.png
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
-// @version      1.1.0
+// @version      1.2.0
 // @description  在 GitHub 仓库主页 Public 标签右侧增加 Releases 按钮，点击居中弹窗显示 Release 页内容（随主页预加载）
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @author       cilxe
@@ -16,7 +16,7 @@
 
 /*
  * 功能说明
- * - 仅在仓库主页（/owner/repo）注入按钮，位置在 Public / Private 标签右侧。
+ * - 在仓库主页（/owner/repo 及 /owner/repo/tree/* 代码树页）注入按钮，位置在 Public / Private 标签右侧。
  * - 页面加载后（空闲时）预拉取该仓库的 /releases 页并缓存，点击时立即弹窗。
  * - 弹窗效果对齐 GitHub 右上角「Appearance settings」对话框：居中、标题栏、右上关闭按钮。
  * - 弹窗内有 Releases 页同款工具栏（侧边栏开关 + 标题），点开左侧抽屉导航：
@@ -80,7 +80,10 @@
     var parts = (pathname || location.pathname).split('/').filter(Boolean).map(function (s) {
       try { return decodeURIComponent(s); } catch (e) { return s; }
     });
-    if (parts.length !== 2) return null;
+    var isRepoRoot = parts.length === 2;
+    // /tree/<branch> 也是仓库主页（如 /tree/master），分支名带 / 时段数更多，一并匹配
+    var isTreePage = parts.length >= 4 && parts[2] === 'tree';
+    if (!isRepoRoot && !isTreePage) return null;
     var owner = parts[0];
     var repo = parts[1].replace(/\.git$/i, '');
     if (!owner || !repo) return null;
