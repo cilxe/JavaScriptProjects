@@ -6,8 +6,8 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.3
-// @description  在 GitHub 仓库主页 Public 标签右侧增加 Releases 按钮，点击居中弹窗显示 Release 页内容（随主页预加载）
+// @version      1.2.4
+// @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @author       cilxe
 // @match        https://github.com/*/*
@@ -17,13 +17,13 @@
 // ==/UserScript==
 
 /*
- * 功能说明
- * - 在仓库主页（/owner/repo 及 /owner/repo/tree/* 代码树页）注入按钮，位置在 Public / Private 标签右侧。
- * - 页面加载后（空闲时）预拉取该仓库的 /releases 页并缓存，点击时立即弹窗。
- * - 弹窗效果对齐 GitHub 右上角「Appearance settings」对话框：居中、标题栏、右上关闭按钮。
- * - 弹窗内有 Releases 页同款工具栏（侧边栏开关 + 标题），点开左侧抽屉导航：
- *   Releases / Tags 切换（弹窗内换页）与「On this page」目录（点击滚动定位）。
- * - 支持 GitHub Turbo 单页跳转：导航后自动在新仓库主页重新注入并预加载。
+ * Feature summary
+ * - Injects a button on repository home pages (including /owner/repo/tree/* code tree pages), to the right of the Public / Private label.
+ * - Pre-fetches and caches the repository's /releases page during idle time after page load, so the modal opens instantly on click.
+ * - The modal follows GitHub's "Appearance settings" dialog: centered, with a title bar and a close button at the top right.
+ * - Inside the modal, a toolbar like the one on the Releases page (sidebar toggle + title) opens a left drawer navigation:
+ *   Releases / Tags switching (in-modal page switch) and an "On this page" table of contents (click to scroll to an entry).
+ * - Supports GitHub Turbo SPA navigation: after navigating, it re-injects the button and preloads on the new repository home page.
  */
 (function () {
   'use strict';
@@ -42,10 +42,10 @@
     'terms', 'topics', 'trending', 'user', 'users', 'watch'
   ]);
 
-  // key: owner/repo（小写） -> { repo, kind, status, data, error, promise }
+  // key: owner/repo (lowercase) -> { repo, kind, status, data, error, promise }
   var repoCache = new Map();
   var tagsCache = new Map();
-  // expanded_assets 片段 URL -> Promise<string>
+  // expanded_assets fragment URL -> Promise<string>
   var assetCache = new Map();
   var scheduledPreloads = new Set();
   var scheduledTagsPreloads = new Set();
@@ -76,14 +76,14 @@
   var observerStarted = false;
   var ensureTimer = null;
 
-  /* ---------------- 仓库路径解析 ---------------- */
+  /* ---------------- Repository path parsing ---------------- */
 
   function parseRepoPath(pathname) {
     var parts = (pathname || location.pathname).split('/').filter(Boolean).map(function (s) {
       try { return decodeURIComponent(s); } catch (e) { return s; }
     });
     var isRepoRoot = parts.length === 2;
-    // /tree/<branch> 也是仓库主页（如 /tree/master），分支名带 / 时段数更多，一并匹配
+    // /tree/<branch> is also a repository home page (e.g. /tree/master); branch names containing / have more segments, match them too
     var isTreePage = parts.length >= 4 && parts[2] === 'tree';
     if (!isRepoRoot && !isTreePage) return null;
     var owner = parts[0];
@@ -113,7 +113,7 @@
     return kind === 'tags' ? tagsCache : repoCache;
   }
 
-  /* ---------------- 样式 ---------------- */
+  /* ---------------- Styles ---------------- */
 
   var CSS_TEXT = [
     'html.' + LOCK_CLASS + '{overflow:hidden !important}',
@@ -125,13 +125,13 @@
     '.' + MODAL_ID + '-overlay[hidden]{display:none !important}',
     '@keyframes gh-rel-fade{from{opacity:0}to{opacity:1}}',
     '@keyframes gh-rel-pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}',
-    '.gh-rel-panel{position:relative;display:flex;flex-direction:column;width:min(940px,calc(100vw - 32px));height:min(86vh,920px);color:var(--fgColor-default,#1f2328);background:var(--bgColor-default,#ffffff);border:1px solid var(--borderColor-default,#d1d9e0);border-radius:12px;box-shadow:0 16px 70px rgba(31,35,40,.35),0 4px 16px rgba(31,35,40,.2);overflow:hidden;animation:gh-rel-pop .18s ease both}',
+    '.gh-rel-panel{position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:min(940px,calc(100vw - 32px));width:min(940px,calc(100dvw - 32px));width:min(940px,calc(100svw - 32px));max-width:calc(100vw - 16px);max-width:calc(100svw - 16px);min-width:0;height:min(86vh,920px);height:min(86dvh,920px);height:min(86svh,920px);color:var(--fgColor-default,#1f2328);background:var(--bgColor-default,#ffffff);border:1px solid var(--borderColor-default,#d1d9e0);border-radius:12px;box-shadow:0 16px 70px rgba(31,35,40,.35),0 4px 16px rgba(31,35,40,.2);overflow:hidden;animation:gh-rel-pop .18s ease both}',
     '.gh-rel-header{display:flex;align-items:center;gap:8px;padding:14px 12px 14px 20px;border-bottom:1px solid var(--borderColor-muted,rgba(31,35,40,.12));flex:none}',
     '.gh-rel-title{flex:1;min-width:0;margin:0;font-size:16px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.gh-rel-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;padding:0;font:inherit;font-size:15px;line-height:1;color:var(--fgColor-muted,#59636e);background:transparent;border:0;border-radius:6px;cursor:pointer;text-decoration:none}',
     '.gh-rel-icon-btn:hover{color:var(--fgColor-default,#1f2328);background:var(--bgColor-muted,#f6f8fa)}',
     '.gh-rel-icon-btn:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
-    '.gh-rel-body{flex:1;overflow-y:auto;padding:20px 24px 28px;font-size:14px;line-height:1.5;color:var(--fgColor-default,#1f2328);overscroll-behavior:contain}',
+    '.gh-rel-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:auto;padding:20px 24px 28px;font-size:14px;line-height:1.5;color:var(--fgColor-default,#1f2328);overscroll-behavior:contain}',
     '.gh-rel-body section section{margin-bottom:24px}',
     '.gh-rel-body .include-fragment,.gh-rel-assets{font-size:14px}',
     '.gh-rel-assets-fallback{margin:8px 0 0;font-size:13px}',
@@ -168,7 +168,7 @@
     '.gh-rel-toc-item:hover{background:var(--bgColor-muted,#f6f8fa)}',
     '.gh-rel-toc-item:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
     '.gh-rel-toc-empty{padding:6px 12px;font-size:13px;color:var(--fgColor-muted,#59636e)}',
-    '@media (max-width:640px){.gh-rel-panel{width:calc(100vw - 16px);height:min(92vh,920px)}.gh-rel-body{padding:16px 14px 24px}}'
+    '@media (max-width:640px){.gh-rel-panel{width:calc(100vw - 16px);width:calc(100dvw - 16px);width:calc(100svw - 16px);height:min(92vh,920px);height:min(92dvh,920px);height:min(92svh,920px)}.gh-rel-body{padding:16px 14px 24px}}'
   ].join('\n');
 
   function ensureStyle() {
@@ -179,7 +179,7 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
-  /* ---------------- 找到 Public 标签 ---------------- */
+  /* ---------------- Find the Public label ---------------- */
 
   function findVisibilityLabel() {
     var direct = document.querySelector('[data-testid="repo-visibility-label"]');
@@ -196,7 +196,7 @@
       if (hit) return hit;
     }
 
-    // 旧版布局兜底：仓库头部的 Label，且位于页面顶部区域
+    // Legacy layout fallback: a Label in the repository header, in the top area of the page
     var spans = document.querySelectorAll('span.Label, [data-component="Label"]');
     for (var i = 0; i < spans.length; i++) {
       if (/^(Public|Private|Internal)$/.test(spans[i].textContent.trim())) {
@@ -207,7 +207,7 @@
     return null;
   }
 
-  /* ---------------- 按钮 ---------------- */
+  /* ---------------- Button ---------------- */
 
   var TAG_PATH = 'M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.752 1.752 0 0 1 1 7.775Zm1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z';
   var TAG_ICON_SVG = '<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="' + TAG_PATH + '"></path></svg>';
@@ -219,7 +219,7 @@
 
   function applyButtonMeta(btn, data) {
     var latest = data && data.latestTitle;
-    var title = 'Releases · ' + btn.dataset.repo + (latest ? '（最新 ' + latest + '）' : '') + '，点击弹窗查看';
+    var title = 'Releases · ' + btn.dataset.repo + (latest ? ' (latest ' + latest + ')' : '') + ', click to view';
     btn.title = title;
     btn.setAttribute('aria-label', title);
   }
@@ -232,7 +232,7 @@
     btn.dataset.repo = repo.key;
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.innerHTML = TAG_ICON_SVG + '<span>Releases</span>';
-    btn.title = 'Releases · ' + repo.full + '，点击弹窗查看';
+    btn.title = 'Releases · ' + repo.full + ', click to view';
     btn.setAttribute('aria-label', btn.title);
     btn.addEventListener('click', function () {
       openModal(btn);
@@ -268,7 +268,7 @@
     schedulePreload(repo);
   }
 
-  /* ---------------- 预加载 Releases 页 ---------------- */
+  /* ---------------- Preload the Releases page ---------------- */
 
   function schedulePreload(repo) {
     if (repoCache.has(repo.key) || scheduledPreloads.has(repo.key)) return;
@@ -320,7 +320,7 @@
       entry.error = err;
       throw err;
     });
-    // 预加载无人等待时避免 unhandled rejection；点击等待时仍会拿到拒绝
+    // Avoid an unhandled rejection when nobody is waiting on the preload; awaiting callers still see the rejection
     entry.promise.catch(function () {});
     cache.set(repo.key, entry);
     return entry;
@@ -333,11 +333,11 @@
       credentials: 'same-origin',
       headers: { 'Accept': 'text/html,application/xhtml+xml' }
     });
-    if (!res.ok) throw new Error('请求 ' + label + ' 页失败（HTTP ' + res.status + '）');
+    if (!res.ok) throw new Error('Failed to load the ' + label + ' page (HTTP ' + res.status + ')');
     var html = await res.text();
     var data = extractTemplate(html, url, kind);
     if (!data) {
-      throw new Error('未能在 ' + label + ' 页面中找到内容：该仓库可能没有 Release/Tag，或页面结构已变更。');
+      throw new Error('Could not find content on the ' + label + ' page: this repository may have no releases/tags, or the page structure has changed.');
     }
     return data;
   }
@@ -355,11 +355,11 @@
     root.querySelectorAll(
       'script,style,link,meta,iframe,object,embed,form,input,textarea,select,select-panel,dialog-helper'
     ).forEach(function (el) { el.remove(); });
-    // Compare / 复制等按钮在弹窗里没有意义且可能依赖未加载的组件
+    // Compare / copy buttons are meaningless inside the modal and may depend on components that are not loaded
     root.querySelectorAll('button').forEach(function (el) { el.remove(); });
     root.querySelectorAll('#release_page_title, h2.sr-only').forEach(function (el) { el.remove(); });
 
-    // Assets 是懒加载片段：先摘掉 src，等弹窗打开/预加载时手动拉取填充
+    // Assets are lazy-loaded fragments: strip src first and fill them manually when the modal opens / during preload
     root.querySelectorAll('include-fragment[src]').forEach(function (el) {
       el.setAttribute('data-gh-src', el.getAttribute('src'));
       el.removeAttribute('src');
@@ -380,7 +380,7 @@
     kind = kind === 'tags' ? 'tags' : 'releases';
     var doc = new DOMParser().parseFromString(html, 'text/html');
 
-    // 「On this page」目录必须在清洗（会删 sr-only 标题等）之前取文本
+    // The "On this page" table of contents must be captured before cleaning (which removes sr-only headings, etc.)
     var toc = [];
     var latestTitle = '';
     if (kind === 'tags') {
@@ -412,7 +412,7 @@
         }
       }
     } else {
-      // 新版 Releases 页正文容器
+      // Content container of the current Releases page
       source = doc.querySelector('section[aria-label="Releases results"]');
       if (!source) {
         var secs = Array.prototype.slice.call(doc.querySelectorAll('section[data-release-anchor]'));
@@ -422,7 +422,7 @@
         }
       }
       if (!source) {
-        // 最后兜底：仓库内容区，并去掉导航类元素
+        // Last-resort fallback: the repository content area, minus navigation elements
         source = doc.querySelector('#repo-content-pjax-container');
         if (source) {
           source.querySelectorAll('nav,aside,header,footer,form,script,style').forEach(function (n) { n.remove(); });
@@ -432,7 +432,7 @@
 
     if (!source) return null;
 
-    // 导入到当前文档：自定义元素（relative-time 等）才能正常升级渲染
+    // Import into the current document so custom elements (relative-time, etc.) upgrade and render properly
     var imported = document.importNode(source, true);
     cleanClone(imported, pageUrl);
 
@@ -443,7 +443,7 @@
     return { template: imported, latestTitle: latestTitle, assetSrcs: assetSrcs, toc: toc };
   }
 
-  /* ---------------- Assets 片段 ---------------- */
+  /* ---------------- Assets fragments ---------------- */
 
   function scheduleAssetPreload(entry) {
     var srcs = (entry.data && entry.data.assetSrcs) || [];
@@ -470,15 +470,15 @@
         credentials: 'same-origin',
         headers: { 'Accept': 'text/html' }
       });
-      if (!res.ok) throw new Error('Assets 请求失败（HTTP ' + res.status + '）');
+      if (!res.ok) throw new Error('Assets request failed (HTTP ' + res.status + ')');
       var text = await res.text();
-      // 若被重定向成整页（如登录页），不要把整页塞进弹窗
-      if (/^\s*<!doctype/i.test(text)) throw new Error('Assets 返回了整页内容');
+      // If redirected to a full page (e.g. the sign-in page), do not stuff the whole page into the modal
+      if (/^\s*<!doctype/i.test(text)) throw new Error('Assets returned a full page');
       return text;
     })();
 
     assetCache.set(src, p);
-    // 失败时清缓存，下次打开可重试
+    // Clear the cache on failure so the next open can retry
     p.then(function () {}, function () {
       if (assetCache.get(src) === p) assetCache.delete(src);
     });
@@ -516,7 +516,7 @@
         p.className = 'gh-rel-assets-fallback';
         var a = document.createElement('a');
         a.href = href;
-        a.textContent = '在 GitHub 查看该版本 Assets';
+        a.textContent = "View this release's assets on GitHub";
         prepareAnchor(a, releasesUrl);
         p.appendChild(a);
         holder.replaceWith(p);
@@ -524,9 +524,9 @@
     }));
   }
 
-  /* ---------------- 弹窗 ---------------- */
+  /* ---------------- Modal ---------------- */
 
-  /* ---------------- 抽屉导航（Releases / Tags + On this page） ---------------- */
+  /* ---------------- Drawer navigation (Releases / Tags + On this page) ---------------- */
 
   function buildDrawer() {
     var drawer = document.createElement('div');
@@ -542,8 +542,8 @@
     modalDrawerCloseBtnEl = document.createElement('button');
     modalDrawerCloseBtnEl.type = 'button';
     modalDrawerCloseBtnEl.className = 'gh-rel-icon-btn';
-    modalDrawerCloseBtnEl.title = '关闭导航';
-    modalDrawerCloseBtnEl.setAttribute('aria-label', '关闭导航');
+    modalDrawerCloseBtnEl.title = 'Close navigation';
+    modalDrawerCloseBtnEl.setAttribute('aria-label', 'Close navigation');
     modalDrawerCloseBtnEl.innerHTML = CLOSE_ICON_SVG;
     modalDrawerCloseBtnEl.addEventListener('click', function () { closeDrawer(true); });
     head.appendChild(headTitle);
@@ -598,7 +598,7 @@
     if (!modalToc.length) {
       var empty = document.createElement('li');
       empty.className = 'gh-rel-toc-empty';
-      empty.textContent = '暂无目录';
+      empty.textContent = 'No entries';
       modalTocEl.appendChild(empty);
       return;
     }
@@ -659,12 +659,12 @@
     if (modalTitleEl) modalTitleEl.textContent = label + ' · ' + repo.full;
     if (modalExtLinkEl) {
       modalExtLinkEl.href = kind === 'tags' ? tagsUrlOf(repo) : releasesUrlOf(repo);
-      modalExtLinkEl.title = '在新标签页打开 ' + label + ' 页面';
+      modalExtLinkEl.title = 'Open the ' + label + ' page in a new tab';
       modalExtLinkEl.setAttribute('aria-label', modalExtLinkEl.title);
     }
     if (modalRefreshBtnEl) {
-      modalRefreshBtnEl.title = '刷新 ' + label;
-      modalRefreshBtnEl.setAttribute('aria-label', '刷新 ' + label);
+      modalRefreshBtnEl.title = 'Refresh ' + label;
+      modalRefreshBtnEl.setAttribute('aria-label', 'Refresh ' + label);
     }
     if (modalToolbarTitleEl) modalToolbarTitleEl.textContent = label;
     if (modalNavReleasesBtnEl) {
@@ -711,7 +711,7 @@
       return entry.data;
     }
 
-    showLoading(kind === 'tags' ? '正在加载 Tags…' : '正在加载 Releases…');
+    showLoading(kind === 'tags' ? 'Loading Tags…' : 'Loading Releases…');
     try {
       var data = await entry.promise;
       if (seq !== modalSeq || !modalOpen || modalCurrentEntry !== entry) return data;
@@ -753,23 +753,23 @@
     modalExtLinkEl.target = '_blank';
     modalExtLinkEl.rel = 'noopener noreferrer';
     modalExtLinkEl.setAttribute('data-turbo', 'false');
-    modalExtLinkEl.title = '在新标签页打开 Releases 页面';
-    modalExtLinkEl.setAttribute('aria-label', '在新标签页打开 Releases 页面');
+    modalExtLinkEl.title = 'Open the Releases page in a new tab';
+    modalExtLinkEl.setAttribute('aria-label', 'Open the Releases page in a new tab');
     modalExtLinkEl.textContent = '↗';
 
     modalRefreshBtnEl = document.createElement('button');
     modalRefreshBtnEl.type = 'button';
     modalRefreshBtnEl.className = 'gh-rel-icon-btn';
-    modalRefreshBtnEl.title = '刷新 Releases';
-    modalRefreshBtnEl.setAttribute('aria-label', '刷新 Releases');
+    modalRefreshBtnEl.title = 'Refresh Releases';
+    modalRefreshBtnEl.setAttribute('aria-label', 'Refresh Releases');
     modalRefreshBtnEl.textContent = '↻';
     modalRefreshBtnEl.addEventListener('click', function () { refreshCurrent(); });
 
     modalCloseBtnEl = document.createElement('button');
     modalCloseBtnEl.type = 'button';
     modalCloseBtnEl.className = 'gh-rel-icon-btn';
-    modalCloseBtnEl.title = '关闭';
-    modalCloseBtnEl.setAttribute('aria-label', '关闭');
+    modalCloseBtnEl.title = 'Close';
+    modalCloseBtnEl.setAttribute('aria-label', 'Close');
     modalCloseBtnEl.innerHTML = CLOSE_ICON_SVG;
     modalCloseBtnEl.addEventListener('click', function () { closeModal(true); });
 
@@ -778,15 +778,15 @@
     header.appendChild(modalRefreshBtnEl);
     header.appendChild(modalCloseBtnEl);
 
-    // 工具栏：对齐 Releases 页 PageHeader 的「展开导航按钮 + 标题」
+    // Toolbar: matches the Releases page PageHeader ("expand navigation button + title")
     var toolbar = document.createElement('div');
     toolbar.className = 'gh-rel-toolbar';
 
     modalToggleBtnEl = document.createElement('button');
     modalToggleBtnEl.type = 'button';
     modalToggleBtnEl.className = 'gh-rel-toggle-btn';
-    modalToggleBtnEl.title = '显示 Releases 和 Tags 导航';
-    modalToggleBtnEl.setAttribute('aria-label', '显示 Releases 和 Tags 导航');
+    modalToggleBtnEl.title = 'Show Releases and Tags navigation';
+    modalToggleBtnEl.setAttribute('aria-label', 'Show Releases and Tags navigation');
     modalToggleBtnEl.setAttribute('aria-expanded', 'false');
     modalToggleBtnEl.setAttribute('aria-controls', 'gh-rel-drawer');
     modalToggleBtnEl.innerHTML = SIDEBAR_ICON_SVG;
@@ -804,7 +804,7 @@
     modalBodyEl = document.createElement('div');
     modalBodyEl.className = 'gh-rel-body';
 
-    // 抽屉遮罩 + 左侧导航抽屉（Releases / Tags + On this page）
+    // Drawer scrim + left navigation drawer (Releases / Tags + On this page)
     modalDrawerScrimEl = document.createElement('div');
     modalDrawerScrimEl.className = 'gh-rel-drawer-scrim';
     modalDrawerScrimEl.hidden = true;
@@ -836,7 +836,7 @@
     spinner.className = 'gh-rel-spinner';
     spinner.setAttribute('aria-hidden', 'true');
     var p = document.createElement('p');
-    p.textContent = text || '正在加载 Releases…';
+    p.textContent = text || 'Loading Releases…';
     wrap.appendChild(spinner);
     wrap.appendChild(p);
     modalBodyEl.appendChild(wrap);
@@ -852,15 +852,15 @@
 
     var title = document.createElement('p');
     title.className = 'gh-rel-state-title';
-    title.textContent = '加载 ' + label + ' 失败';
+    title.textContent = 'Failed to load ' + label;
 
     var msg = document.createElement('p');
-    msg.textContent = (err && err.message) || '未知错误';
+    msg.textContent = (err && err.message) || 'Unknown error';
 
     var retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'gh-rel-retry';
-    retryBtn.textContent = '重试';
+    retryBtn.textContent = 'Retry';
     retryBtn.addEventListener('click', function () { refreshCurrent(); });
 
     var link = document.createElement('a');
@@ -868,7 +868,7 @@
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.setAttribute('data-turbo', 'false');
-    link.textContent = '打开 ' + label + ' 页面';
+    link.textContent = 'Open the ' + label + ' page';
 
     wrap.appendChild(title);
     wrap.appendChild(msg);
@@ -891,7 +891,7 @@
     rebuildToc();
     if (kind !== 'tags') {
       loadAssetsInto(clone, repo).catch(function (e) {
-        console.warn('[gh-releases-modal] Assets 加载失败', e);
+        console.warn('[gh-releases-modal] Failed to load assets', e);
       });
     }
   }
@@ -942,7 +942,7 @@
     var entry = getEntry(repo, { force: true }, kind);
     modalCurrentEntry = entry;
     updateViewChrome(repo, kind);
-    showLoading('正在刷新 ' + label + '…');
+    showLoading('Refreshing ' + label + '…');
     try {
       var data = await entry.promise;
       if (seq !== modalSeq || !modalOpen || modalCurrentEntry !== entry) return data;
@@ -969,7 +969,7 @@
     }
   }
 
-  /* ---------------- Turbo / 路由变化 ---------------- */
+  /* ---------------- Turbo / route changes ---------------- */
 
   function scheduleEnsure() {
     if (ensureTimer !== null) return;
@@ -994,7 +994,7 @@
 
   ['turbo:load', 'turbo:render', 'turbo:frame-render'].forEach(function (name) {
     document.addEventListener(name, function () {
-      // Turbo 换 body 后弹窗节点可能已被移除，状态归零并重新注入按钮
+      // After Turbo swaps the body, the modal node may have been removed; reset state and re-inject the button
       modalOpen = false;
       drawerOpen = false;
       modalCurrentEntry = null;
@@ -1017,7 +1017,7 @@
 
   window.addEventListener('popstate', scheduleEnsure);
 
-  /* ---------------- 初始化 ---------------- */
+  /* ---------------- Initialization ---------------- */
 
   function init() {
     ensureStyle();
