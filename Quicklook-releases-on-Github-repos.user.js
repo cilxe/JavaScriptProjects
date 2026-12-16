@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.5
+// @version      1.2.6
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -361,10 +361,13 @@
     root.querySelectorAll('button').forEach(function (el) { el.remove(); });
     root.querySelectorAll('#release_page_title, h2.sr-only').forEach(function (el) { el.remove(); });
 
-    // Assets are lazy-loaded fragments: strip src first and fill them manually when the modal opens / during preload
-    root.querySelectorAll('include-fragment[src]').forEach(function (el) {
-      el.setAttribute('data-gh-src', el.getAttribute('src'));
+    // Assets are lazy-loaded fragments: strip src first and fill them manually when the modal opens / during preload.
+    // The first (latest) release may instead carry a server-rendered truncated list (first 10 assets) with the
+    // full fragment in data-deferred-src; treat that as the fetch source too, or it would stay truncated at 10.
+    root.querySelectorAll('include-fragment[src], include-fragment[data-deferred-src]').forEach(function (el) {
+      el.setAttribute('data-gh-src', el.getAttribute('src') || el.getAttribute('data-deferred-src'));
       el.removeAttribute('src');
+      el.removeAttribute('data-deferred-src');
       el.removeAttribute('data-nonce');
       el.removeAttribute('loading');
       el.textContent = '';
