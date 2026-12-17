@@ -2,12 +2,12 @@
 // @name         Quicklook releases on Github Repos
 // @name:en      Quicklook releases on Github Repos
 // @name:zh-CN   在 GitHub 仓库上快速查看 Releases
-// @namespace    https://github.com/
+// @namespace    https://github.com/cilxe/JavaScriptProjects
 // @icon         https://github.githubassets.com/favicons/favicon.png
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.6
+// @version      1.2.7
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -60,6 +60,7 @@
   var modalCloseBtnEl = null;
   var modalRefreshBtnEl = null;
   var modalToggleBtnEl = null;
+  var modalLatestBtnEl = null;
   var modalToolbarTitleEl = null;
   var modalDrawerEl = null;
   var modalDrawerScrimEl = null;
@@ -74,6 +75,9 @@
   var modalCurrentKind = 'releases';
   var modalTargets = [];
   var modalToc = [];
+  var modalStableOnly = false;
+  var latestSingleCache = new Map();
+  var stableScan = null;
   var lastTriggerEl = null;
   var observerStarted = false;
   var ensureTimer = null;
@@ -109,6 +113,16 @@
   function tagsUrlOf(repo) {
     return location.origin + '/' + encodeURIComponent(repo.owner) + '/' +
       encodeURIComponent(repo.repo) + '/tags';
+  }
+
+  function releasesLatestUrlOf(repo) {
+    return location.origin + '/' + encodeURIComponent(repo.owner) + '/' +
+      encodeURIComponent(repo.repo) + '/releases/latest';
+  }
+
+  function releaseTagUrlOf(repo, tag) {
+    return location.origin + '/' + encodeURIComponent(repo.owner) + '/' +
+      encodeURIComponent(repo.repo) + '/releases/tag/' + encodeURIComponent(tag);
   }
 
   function cacheFor(kind) {
@@ -170,6 +184,12 @@
     '.gh-rel-toc-item:hover{background:var(--bgColor-muted,#f6f8fa)}',
     '.gh-rel-toc-item:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
     '.gh-rel-toc-empty{padding:6px 12px;font-size:13px;color:var(--fgColor-muted,#59636e)}',
+    '.gh-rel-latest-btn{margin-left:auto;font-family:inherit;cursor:pointer;white-space:nowrap}',
+    '.gh-rel-latest-btn:hover{filter:brightness(.96)}',
+    '.gh-rel-latest-btn:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
+    '@keyframes gh-rel-flash{0%{box-shadow:0 0 0 3px var(--borderColor-accent-emphasis,#0969da)}100%{box-shadow:0 0 0 3px transparent}}',
+    '.gh-rel-flash{animation:gh-rel-flash .8s ease-out 2}',
+    '.gh-rel-stable-status{padding:12px 16px;font-size:13px;color:var(--fgColor-muted,#59636e)}',
     '@media (max-width:640px){.gh-rel-panel{width:calc(100vw - 16px);width:calc(100dvw - 16px);width:calc(100svw - 16px);height:min(92vh,920px);height:min(92dvh,920px);height:min(92svh,920px)}.gh-rel-body{padding:16px 14px 24px}}'
   ].join('\n');
 
@@ -652,6 +672,308 @@
     modalBodyEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }
 
+  function findMarkedLatestIndex() {
+    // The latest stable release is the section carrying GitHub's "Latest" label
+    // (an anchor to /releases/latest); it is not always the first entry if newer
+    // prereleases sit above it - and it may not be on this page at all (then -1).
+    for (var i = 0; i < modalTargets.length; i++) {
+      if (modalTargets[i].querySelector('a[href$="/releases/latest"]')) return i;
+    }
+    return -1;
+  }
+
+  function findTagIndex(tag) {
+    if (!tag) return -1;
+    var needle = '/releases/tag/' + tag;
+    for (var i = 0; i < modalTargets.length; i++) {
+      var anchors = modalTargets[i].querySelectorAll('a[href*="/releases/tag/"]');
+      for (var j = 0; j < anchors.length; j++) {
+        var href = anchors[j].getAttribute('href') || '';
+        try { href = decodeURIComponent(href); } catch (e) {}
+        var clean = href.split('#')[0].split('?')[0].replace(/\/+$/, '');
+        if (clean.slice(-needle.length) === needle) return i;
+      }
+    }
+    return -1;
+  }
+
+  function flashAndScroll(idx) {
+    var target = modalTargets[idx];
+    if (target) {
+      target.classList.remove('gh-rel-flash');
+      void target.offsetWidth;
+      target.classList.add('gh-rel-flash');
+    }
+    scrollToTarget(idx);
+  }
+
+  function findHomepageLatestTag() {
+    // The repository home page's About sidebar has a Releases section whose
+    // latest-release link sits next to GitHub's "Latest" pill; reuse its tag.
+    var links = document.querySelectorAll('a[href*="/releases/tag/"]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      if (a.closest('#' + MODAL_ID)) continue;
+      if (a.closest('article, .markdown-body')) continue;
+      var node = a;
+      for (var depth = 0; depth < 5 && node; depth++) {
+        node = node.parentElement;
+        if (!node) break;
+        var text = node.textContent || '';
+        if (text.indexOf('Latest') !== -1 && text.trim().length < 300) {
+          var m = (a.getAttribute('href') || '').match(/\/releases\/tag\/([^/?#]+)/);
+          if (m) {
+            try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+          }
+          break;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function resolveLatestTag(repo) {
+    var homeTag = findHomepageLatestTag();
+    if (homeTag) return homeTag;
+    var res = await fetch(releasesLatestUrlOf(repo), { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('No stable (Latest) release found for this repository.');
+    var m = (res.url || '').match(/\/releases\/tag\/([^/?#]+)/);
+    if (!m) throw new Error('No stable (Latest) release found for this repository.');
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+
+  function extractSingleRelease(html, pageUrl, tag) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var bodyEl = doc.querySelector('[data-test-selector="body-content"]');
+    var source = bodyEl && (bodyEl.closest('.Box') || bodyEl.closest('section') || bodyEl.parentElement);
+    if (!source) {
+      try { source = doc.querySelector('div.Box:has([data-test-selector="body-content"])'); } catch (e) {}
+    }
+    if (!source) {
+      var results = doc.querySelector('section[aria-label="Releases results"]');
+      source = results && results.querySelector('.Box');
+    }
+    if (!source) return null;
+    var imported = document.importNode(source, true);
+    cleanClone(imported, pageUrl);
+    var assetSrcs = Array.prototype.slice.call(
+      imported.querySelectorAll('include-fragment[data-gh-src]')
+    ).map(function (el) { return el.getAttribute('data-gh-src'); }).filter(Boolean);
+    return { template: imported, latestTitle: tag, assetSrcs: assetSrcs, toc: [tag] };
+  }
+
+  async function loadSingleLatest(repo, tag) {
+    var cached = latestSingleCache.get(repo.key);
+    if (cached && cached.tag === tag) return cached.data;
+    var url = releaseTagUrlOf(repo, tag);
+    var res = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'text/html,application/xhtml+xml' }
+    });
+    if (!res.ok) throw new Error('Failed to load the ' + tag + ' release page (HTTP ' + res.status + ')');
+    var data = extractSingleRelease(await res.text(), url, tag);
+    if (!data) throw new Error('Could not find release content on the ' + tag + ' page.');
+    latestSingleCache.set(repo.key, { tag: tag, data: data });
+    return data;
+  }
+
+  function isStableSection(section) {
+    // Stable = carries neither a "Pre-release" nor a "Draft" label. Label
+    // spans are duplicated (desktop/mobile), so any match decides.
+    var labels = section.querySelectorAll('span[class*="Label"]');
+    for (var i = 0; i < labels.length; i++) {
+      var text = (labels[i].textContent || '').trim();
+      if (text === 'Pre-release' || text === 'Draft') return false;
+    }
+    return true;
+  }
+
+  function stableTagOf(section) {
+    var a = section.querySelector('a[href*="/releases/tag/"]');
+    if (!a) return null;
+    var m = (a.getAttribute('href') || '').match(/\/releases\/tag\/([^/?#]+)/);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+
+  function stableLabelOf(section) {
+    var a = section.querySelector('a[href*="/releases/tag/"]');
+    var text = a ? (a.textContent || '').trim() : '';
+    return text || stableTagOf(section) || '';
+  }
+
+  var STABLE_BATCH_SIZE = 10;
+  var STABLE_MAX_PAGES = 100;
+
+  function appendStableSection(scan, repo, section) {
+    scan.container.appendChild(section);
+    var idx = modalTargets.length;
+    modalTargets.push(section);
+    modalToc.push(stableLabelOf(section));
+    rebuildToc();
+    loadAssetsInto(section, repo).catch(function (e) {
+      console.warn('[gh-releases-modal] Failed to load assets', e);
+    });
+    if (!scan.firstShown) {
+      scan.firstShown = true;
+      if (scan.statusEl) scan.statusEl.remove();
+      flashAndScroll(idx);
+    }
+    return idx;
+  }
+
+  async function fetchReleasesPageData(repo, page) {
+    if (page === 1) {
+      var cached = cacheFor('releases').get(repo.key);
+      if (cached && cached.status === 'ready') return cached.data;
+      var entry = getEntry(repo, null, 'releases');
+      await entry.promise;
+      return entry.data;
+    }
+    var url = releasesUrlOf(repo) + '?page=' + page;
+    var res = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'text/html,application/xhtml+xml' }
+    });
+    if (!res.ok) return null;
+    return extractTemplate(await res.text(), url, 'releases');
+  }
+
+  async function collectStableBatch(repo, scan, want) {
+    if (!scan || scan.loading || scan.done) return;
+    scan.loading = true;
+    var added = 0;
+    try {
+      while (added < want && !scan.done) {
+        if (!modalOpen || scan !== stableScan || scan.seq !== modalSeq || !modalStableOnly) return;
+        if (!scan.pending.length) {
+          if (scan.lastPage) { scan.done = true; break; }
+          if (scan.page > STABLE_MAX_PAGES) { scan.done = true; scan.capped = true; break; }
+          if (scan.statusEl && scan.statusEl.isConnected) {
+            scan.statusEl.textContent = 'Loading stable releases… (page ' + scan.page + ')';
+          }
+          var pageData = await fetchReleasesPageData(repo, scan.page);
+          scan.page++;
+          if (!modalOpen || scan !== stableScan || scan.seq !== modalSeq || !modalStableOnly) return;
+          if (!pageData) { scan.done = true; break; }
+          var pageClone = pageData.template.cloneNode(true);
+          var sections = Array.prototype.slice.call(pageClone.querySelectorAll('section[data-release-anchor]'));
+          if (!sections.length) { scan.done = true; break; }
+          scan.pending = sections;
+          if (sections.length < 10) scan.lastPage = true;
+        }
+        var section = scan.pending.shift();
+        if (!isStableSection(section)) continue;
+        var tag = stableTagOf(section);
+        if (tag) {
+          if (scan.seenTags.has(tag)) continue;
+          scan.seenTags.add(tag);
+        }
+        appendStableSection(scan, repo, section);
+        added++;
+      }
+    } finally {
+      scan.loading = false;
+    }
+    if (scan.done && scan.capped && !scan.noteShown && modalTargets.length) {
+      scan.noteShown = true;
+      var note = document.createElement('div');
+      note.className = 'gh-rel-stable-status';
+      note.textContent = 'Showing stable releases from the first ' + STABLE_MAX_PAGES + ' pages only.';
+      scan.container.appendChild(note);
+    }
+  }
+
+  function onStableScroll() {
+    if (!modalOpen || !modalStableOnly || !stableScan || stableScan.loading || stableScan.done) return;
+    if (!modalBodyEl) return;
+    if (modalBodyEl.scrollTop + modalBodyEl.clientHeight < modalBodyEl.scrollHeight - 300) return;
+    var repo = parseRepoPath();
+    if (!repo || repo.key !== stableScan.repoKey) return;
+    collectStableBatch(repo, stableScan, STABLE_BATCH_SIZE).catch(function (e) {
+      console.warn('[gh-releases-modal] Failed to load more stable releases', e);
+      if (stableScan) stableScan.done = true;
+    });
+  }
+
+  async function showStableReleases() {
+    if (!modalOpen) return;
+    closeDrawer(false);
+    var repo = parseRepoPath();
+    if (!repo) return;
+    if (modalStableOnly && stableScan) { flashAndScroll(0); return; }
+
+    var entry = getEntry(repo, null, 'releases');
+    if (entry.status !== 'ready') {
+      showLoading('Loading stable releases…');
+      try { await entry.promise; } catch (err) {
+        if (modalOpen) showError(err, repo, 'releases');
+        return;
+      }
+      if (!modalOpen) return;
+    }
+
+    var seq = ++modalSeq;
+    modalStableOnly = true;
+    modalCurrentKind = 'releases';
+    modalCurrentEntry = entry;
+    updateViewChrome(repo, 'releases');
+    modalBodyEl.replaceChildren();
+    var container = document.createElement('div');
+    container.className = 'gh-rel-stable-list';
+    var statusEl = document.createElement('div');
+    statusEl.className = 'gh-rel-stable-status';
+    statusEl.textContent = 'Loading stable releases…';
+    container.appendChild(statusEl);
+    modalBodyEl.appendChild(container);
+    modalBodyEl.scrollTop = 0;
+    modalTargets = [];
+    modalToc = [];
+    rebuildToc();
+
+    var scan = {
+      seq: seq, repoKey: repo.key, page: 1, pending: [],
+      seenTags: new Set(), done: false, lastPage: false, capped: false,
+      loading: false, firstShown: false, noteShown: false,
+      container: container, statusEl: statusEl
+    };
+    stableScan = scan;
+
+    // Shortcut: show the latest stable release immediately when it is not on page 1.
+    var latestTag = null;
+    try { latestTag = await resolveLatestTag(repo); } catch (e) { latestTag = null; }
+    if (!modalOpen || scan !== stableScan || scan.seq !== modalSeq) return;
+    if (latestTag) {
+      var onFirstPage = false;
+      var peek = entry.data.template.cloneNode(true);
+      var peekSections = peek.querySelectorAll('section[data-release-anchor]');
+      for (var i = 0; i < peekSections.length; i++) {
+        if (stableTagOf(peekSections[i]) === latestTag) { onFirstPage = true; break; }
+      }
+      if (!onFirstPage) {
+        try {
+          var single = await loadSingleLatest(repo, latestTag);
+          if (!modalOpen || scan !== stableScan || scan.seq !== modalSeq) return;
+          scan.seenTags.add(latestTag);
+          appendStableSection(scan, repo, single.template.cloneNode(true));
+        } catch (e) { /* fall through to the page scan below */ }
+      }
+    }
+
+    try {
+      await collectStableBatch(repo, scan, Math.max(0, STABLE_BATCH_SIZE - modalTargets.length));
+    } catch (e) {
+      console.warn('[gh-releases-modal] Failed to load stable releases', e);
+      scan.done = true;
+    }
+    if (!modalOpen || scan !== stableScan) return;
+    if (!modalTargets.length) {
+      stableScan = null;
+      modalStableOnly = false;
+      showError(new Error('No stable (Latest) release found for this repository.'), repo, 'releases');
+    }
+  }
+
   function getScrollTargets(clone, kind) {
     if (kind === 'tags') {
       return Array.prototype.slice.call(clone.querySelectorAll('.Box-row'));
@@ -691,13 +1013,14 @@
     if (!repo || !modalOpen) return;
     kind = kind === 'tags' ? 'tags' : 'releases';
 
-    if (kind === modalCurrentKind && modalCurrentEntry && modalCurrentEntry.status === 'ready') {
+    if (kind === modalCurrentKind && modalCurrentEntry && modalCurrentEntry.status === 'ready' && !modalStableOnly) {
       closeDrawer(true);
       return;
     }
 
     var seq = ++modalSeq;
     modalCurrentKind = kind;
+    stableScan = null;
     modalTargets = [];
     modalToc = [];
     rebuildToc();
@@ -803,11 +1126,21 @@
     modalToolbarTitleEl.className = 'gh-rel-toolbar-title';
     modalToolbarTitleEl.textContent = 'Releases';
 
+    modalLatestBtnEl = document.createElement('button');
+    modalLatestBtnEl.type = 'button';
+    modalLatestBtnEl.className = 'gh-rel-latest-btn Label Label--success Label--large';
+    modalLatestBtnEl.textContent = 'Latest';
+    modalLatestBtnEl.title = 'Show all stable releases';
+    modalLatestBtnEl.setAttribute('aria-label', 'Show all stable releases');
+    modalLatestBtnEl.addEventListener('click', function () { showStableReleases(); });
+
     toolbar.appendChild(modalToggleBtnEl);
     toolbar.appendChild(modalToolbarTitleEl);
+    toolbar.appendChild(modalLatestBtnEl);
 
     modalBodyEl = document.createElement('div');
     modalBodyEl.className = 'gh-rel-body';
+    modalBodyEl.addEventListener('scroll', onStableScroll, { passive: true });
 
     // Drawer scrim + left navigation drawer (Releases / Tags + On this page)
     modalDrawerScrimEl = document.createElement('div');
@@ -886,6 +1219,8 @@
     kind = kind || entry.kind || 'releases';
     modalCurrentEntry = entry;
     modalCurrentKind = kind;
+    modalStableOnly = false;
+    stableScan = null;
     modalBodyEl.replaceChildren();
     var clone = entry.data.template.cloneNode(true);
     modalBodyEl.appendChild(clone);
@@ -910,6 +1245,8 @@
     var seq = ++modalSeq;
 
     modalCurrentKind = 'releases';
+    modalStableOnly = false;
+    stableScan = null;
     modalTargets = [];
     modalToc = [];
     updateViewChrome(repo, 'releases');
