@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.7
+// @version      1.2.8
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -151,6 +151,18 @@
     '.gh-rel-body section section{margin-bottom:24px}',
     '.gh-rel-body .include-fragment,.gh-rel-assets{font-size:14px}',
     '.gh-rel-assets-fallback{margin:8px 0 0;font-size:13px}',
+    '.gh-rel-assets-details{position:relative}',
+    '.gh-rel-assets-tools{position:absolute;top:5px;right:8px;z-index:2;display:inline-flex;align-items:center;gap:8px;height:28px}',
+    '.gh-rel-assets-tools input[type="checkbox"],.gh-rel-asset-check{width:16px;height:16px;margin:0;vertical-align:middle;accent-color:var(--borderColor-accent-emphasis,#0969da);cursor:pointer}',
+    '.gh-rel-asset-check{margin-right:6px;flex:none;align-self:center}',
+    '.gh-rel-asset-name{display:inline-flex !important;align-items:center;min-width:0}',
+    '.gh-rel-asset-name > a{min-width:0}',
+    '.gh-rel-asset-row{cursor:pointer}',
+    'html.gh-rel-asset-dragging,html.gh-rel-asset-dragging *{user-select:none !important;-webkit-user-select:none !important}',
+    '.gh-rel-assets-copy-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;color:var(--fgColor-muted,#59636e);background:transparent;border:1px solid var(--borderColor-default,#d1d9e0);border-radius:6px;cursor:pointer}',
+    '.gh-rel-assets-copy-btn:hover{color:var(--fgColor-default,#1f2328);background:var(--bgColor-muted,#f6f8fa)}',
+    '.gh-rel-assets-copy-btn:focus-visible,.gh-rel-assets-tools input[type="checkbox"]:focus-visible,.gh-rel-asset-check:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
+    '.gh-rel-assets-copied{color:var(--fgColor-success,#1a7f37) !important;border-color:var(--borderColor-success-muted,rgba(26,127,55,.45)) !important}',
     '.gh-rel-state{display:flex;flex-direction:column;align-items:center;gap:14px;padding:64px 16px;text-align:center;color:var(--fgColor-muted,#59636e)}',
     '.gh-rel-state p{margin:0}',
     '.gh-rel-state .gh-rel-state-title{font-size:15px;font-weight:600;color:var(--fgColor-default,#1f2328)}',
@@ -510,6 +522,237 @@
     return p;
   }
 
+  var COPY_ICON_SVG = '<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="9" height="9" rx="1.6"></rect><path d="M11 5V3.6A1.6 1.6 0 0 0 9.4 2H3.6A1.6 1.6 0 0 0 2 3.6v5.8A1.6 1.6 0 0 0 3.6 11H5"></path></svg>';
+
+  function assetsSummaryOf(details) {
+    if (!details) return null;
+    var summaries = details.querySelectorAll('summary');
+    for (var i = 0; i < summaries.length; i++) {
+      if ((summaries[i].textContent || '').indexOf('Assets') !== -1) return summaries[i];
+    }
+    return null;
+  }
+
+  function assetLinksIn(details) {
+    if (!details) return [];
+    var links = [];
+    Array.prototype.forEach.call(details.querySelectorAll('a[href*="/releases/download/"]'), function (a) {
+      var href = a.href || a.getAttribute('href');
+      if (href) links.push({ el: a, href: href });
+    });
+    return links;
+  }
+
+  function restoreAssetSpacing(holder) {
+    holder.querySelectorAll('li').forEach(function (li) {
+      li.style.display = '';
+      li.removeAttribute('data-gh-asset-checking');
+    });
+  }
+
+  function decorateAssetRows(holder) {
+    var done = false;
+    holder.querySelectorAll('li').forEach(function (li) {
+      var link = li.querySelector('a[href*="/releases/download/"]');
+      if (!link) return;
+      li.setAttribute('data-gh-asset-checking', '');
+      li.classList.add('gh-rel-asset-row');
+      link.setAttribute('data-gh-asset-link', '');
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'gh-rel-asset-check';
+      checkbox.title = 'Select this asset';
+      checkbox.setAttribute('aria-label', 'Select this asset');
+      checkbox.dataset.ghAssetLink = link.href;
+      checkbox.addEventListener('change', function () { syncAssetTools(li); });
+      li.addEventListener('pointerdown', function (event) {
+        if (event.target.closest('a,button,input,select,textarea,label,[role="button"]')) return;
+        startAssetDrag(li, checkbox, event);
+      });
+      li.addEventListener('click', function (event) {
+        if (suppressNextAssetClick) return;
+        var target = event.target;
+        if (target.closest('a,button,input,select,textarea,label,[role="button"]')) return;
+        if (event.detail > 0 && event.detail % 2 === 0) return;
+        event.preventDefault();
+        setAssetChecked(checkbox, !checkbox.checked);
+      });
+      var textWrap = link.closest('span') || link.parentElement;
+      if (textWrap) {
+        textWrap.classList.add('gh-rel-asset-name');
+        textWrap.insertBefore(checkbox, textWrap.firstChild);
+      } else {
+        li.insertBefore(checkbox, li.firstChild);
+      }
+      done = true;
+    });
+    if (done) restoreAssetSpacing(holder);
+    return done;
+  }
+
+  function assetCheckboxesIn(details) {
+    return details ? Array.prototype.slice.call(details.querySelectorAll('.gh-rel-asset-check')) : [];
+  }
+
+  function checkedAssetLinks(details) {
+    return assetCheckboxesIn(details).filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.ghAssetLink; }).filter(Boolean);
+  }
+
+  var assetDragState = null;
+  var suppressNextAssetClick = false;
+
+  function finishAssetDrag() {
+    if (!assetDragState) return;
+    assetDragState = null;
+    document.documentElement.classList.remove('gh-rel-asset-dragging');
+    document.removeEventListener('pointerup', finishAssetDrag);
+    document.removeEventListener('pointercancel', finishAssetDrag);
+    document.removeEventListener('pointermove', onAssetDragMove, true);
+    document.removeEventListener('click', suppressDragClick, true);
+  }
+
+  function suppressDragClick(event) {
+    if (!assetDragState && !suppressNextAssetClick) return;
+    suppressNextAssetClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+    finishAssetDrag();
+  }
+
+  function setAssetChecked(checkbox, value) {
+    if (checkbox.checked === value) return;
+    checkbox.checked = value;
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function applyAssetDragTarget(target) {
+    if (!assetDragState) return;
+    if (target.closest('a,button,input,select,textarea,label,[role="button"]')) return;
+    var row = target.closest('.gh-rel-asset-row');
+    if (!row || !assetDragState.scope.contains(row)) return;
+    if (assetDragState.applied.has(row)) return;
+    assetDragState.applied.add(row);
+    var checkbox = row.querySelector('.gh-rel-asset-check');
+    if (!checkbox) return;
+    setAssetChecked(checkbox, assetDragState.value);
+  }
+
+  function onAssetDragMove(event) {
+    if (!assetDragState) return;
+    var target = document.elementFromPoint(event.clientX, event.clientY);
+    if (target) applyAssetDragTarget(target);
+  }
+
+  function startAssetDrag(li, checkbox, event) {
+    if (!event || (event.button !== undefined && event.button !== 0)) return;
+    var value = !checkbox.checked;
+    // Apply the starting row immediately. Previously it was only recorded and
+    // relied on the trailing click, which a drag away from that row never delivers to it.
+    setAssetChecked(checkbox, value);
+    assetDragState = {
+      scope: li.closest('details') || li,
+      value: value,
+      applied: new Set([li]),
+      moved: false
+    };
+    // swallow the click that follows this pointerdown so the row is not toggled twice
+    suppressNextAssetClick = true;
+    document.documentElement.classList.add('gh-rel-asset-dragging');
+    document.addEventListener('pointerup', finishAssetDrag);
+    document.addEventListener('pointercancel', finishAssetDrag);
+    document.addEventListener('pointermove', onAssetDragMove, true);
+    document.addEventListener('click', suppressDragClick, true);
+  }
+
+  function syncAssetTools(fromElement) {
+    var details = fromElement && fromElement.closest ? fromElement.closest('details') : null;
+    if (!details) return;
+    var tools = details.querySelector('.gh-rel-assets-tools');
+    if (!tools) return;
+    var boxes = assetCheckboxesIn(details);
+    var master = tools.querySelector('input[type="checkbox"]');
+    if (!master || !boxes.length) return;
+    var checked = boxes.filter(function (box) { return box.checked; }).length;
+    master.checked = checked === boxes.length;
+    master.indeterminate = checked > 0 && checked < boxes.length;
+    var copyBtn = tools.querySelector('.gh-rel-assets-copy-btn');
+    if (copyBtn) {
+      copyBtn.title = checked ? 'Copy checked asset links (' + checked + ')' : 'Copy all asset links';
+      copyBtn.setAttribute('aria-label', copyBtn.title);
+    }
+  }
+
+  async function copyText(text, btn) {
+    var done = function () {
+      if (!btn) return;
+      var oldTitle = btn.title;
+      btn.classList.add('gh-rel-assets-copied');
+      btn.title = 'Copied';
+      setTimeout(function () {
+        btn.classList.remove('gh-rel-assets-copied');
+        btn.title = oldTitle;
+      }, 1200);
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch (e) {
+      var textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    done();
+  }
+
+  function addAssetTools(details) {
+    if (!details || details.querySelector('.gh-rel-assets-tools')) return;
+    var summary = assetsSummaryOf(details);
+    if (!summary) return;
+
+    details.classList.add('gh-rel-assets-details');
+    var tools = document.createElement('span');
+    tools.className = 'gh-rel-assets-tools';
+
+    var master = document.createElement('input');
+    master.type = 'checkbox';
+    master.className = 'gh-rel-assets-select-all';
+    master.title = 'Select all assets';
+    master.setAttribute('aria-label', 'Select all assets');
+    master.addEventListener('change', function () {
+      assetCheckboxesIn(details).forEach(function (box) { box.checked = master.checked; });
+      syncAssetTools(details);
+    });
+
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'gh-rel-assets-copy-btn';
+    copyBtn.innerHTML = COPY_ICON_SVG;
+    copyBtn.title = 'Copy all asset links';
+    copyBtn.setAttribute('aria-label', copyBtn.title);
+    copyBtn.addEventListener('click', function () {
+      var checked = checkedAssetLinks(details);
+      var urls = checked.length ? checked : assetLinksIn(details).map(function (item) { return item.href; });
+      var unique = [];
+      urls.forEach(function (url) { if (unique.indexOf(url) === -1) unique.push(url); });
+      if (unique.length) copyText(unique.join('\n'), copyBtn);
+    });
+
+    tools.appendChild(master);
+    tools.appendChild(copyBtn);
+    details.appendChild(tools);
+    syncAssetTools(details);
+  }
+
   async function loadAssetsInto(root, repo) {
     var frags = Array.prototype.slice.call(root.querySelectorAll('include-fragment[data-gh-src]'));
     var releasesUrl = releasesUrlOf(repo);
@@ -531,6 +774,11 @@
         holder.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
         holder.querySelectorAll('a').forEach(function (a) { prepareAnchor(a, releasesUrl); });
         if (!holder.querySelector('a') && !holder.textContent.trim()) holder.remove();
+        else {
+          decorateAssetRows(holder);
+          var details = holder.closest('details') || (frag.closest ? frag.closest('details') : null);
+          addAssetTools(details);
+        }
       } catch (e) {
         var m = src.match(/\/expanded_assets\/([^/?#]+)/);
         var href = m
