@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.8
+// @version      1.2.9
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -141,7 +141,7 @@
     '.' + MODAL_ID + '-overlay[hidden]{display:none !important}',
     '@keyframes gh-rel-fade{from{opacity:0}to{opacity:1}}',
     '@keyframes gh-rel-pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}',
-    '.gh-rel-panel{position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:min(940px,calc(100vw - 32px));width:min(940px,calc(100dvw - 32px));width:min(940px,calc(100svw - 32px));max-width:calc(100vw - 16px);max-width:calc(100svw - 16px);min-width:0;height:min(86vh,920px);height:min(86dvh,920px);height:min(86svh,920px);color:var(--fgColor-default,#1f2328);background:var(--bgColor-default,#ffffff);border:1px solid var(--borderColor-default,#d1d9e0);border-radius:12px;box-shadow:0 16px 70px rgba(31,35,40,.35),0 4px 16px rgba(31,35,40,.2);overflow:hidden;animation:gh-rel-pop .18s ease both}',
+    '.gh-rel-panel{position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:min(940px,calc(100vw - 32px));width:min(940px,calc(100dvw - 32px));width:min(940px,calc(100% - 32px));max-width:calc(100% - 16px);min-width:0;height:min(86vh,920px);height:min(86dvh,920px);height:min(86svh,920px);height:min(86%,920px);max-height:calc(100% - 16px);color:var(--fgColor-default,#1f2328);background:var(--bgColor-default,#ffffff);border:1px solid var(--borderColor-default,#d1d9e0);border-radius:12px;box-shadow:0 16px 70px rgba(31,35,40,.35),0 4px 16px rgba(31,35,40,.2);overflow:hidden;animation:gh-rel-pop .18s ease both}',
     '.gh-rel-header{display:flex;align-items:center;gap:8px;padding:14px 12px 14px 20px;border-bottom:1px solid var(--borderColor-muted,rgba(31,35,40,.12));flex:none}',
     '.gh-rel-title{flex:1;min-width:0;margin:0;font-size:16px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.gh-rel-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;padding:0;font:inherit;font-size:15px;line-height:1;color:var(--fgColor-muted,#59636e);background:transparent;border:0;border-radius:6px;cursor:pointer;text-decoration:none}',
@@ -155,7 +155,8 @@
     '.gh-rel-assets-tools{position:absolute;top:5px;right:8px;z-index:2;display:inline-flex;align-items:center;gap:8px;height:28px}',
     '.gh-rel-assets-tools input[type="checkbox"],.gh-rel-asset-check{width:16px;height:16px;margin:0;vertical-align:middle;accent-color:var(--borderColor-accent-emphasis,#0969da);cursor:pointer}',
     '.gh-rel-asset-check{margin-right:6px;flex:none;align-self:center}',
-    '.gh-rel-asset-name{display:inline-flex !important;align-items:center;min-width:0}',
+    '.gh-rel-asset-name{display:inline-flex !important;align-items:center;min-width:0;max-width:100%}',
+    '.gh-rel-body img,.gh-rel-body video,.gh-rel-body pre,.gh-rel-body table{max-width:100%}',
     '.gh-rel-asset-name > a{min-width:0}',
     '.gh-rel-asset-row{cursor:pointer}',
     'html.gh-rel-asset-dragging,html.gh-rel-asset-dragging *{user-select:none !important;-webkit-user-select:none !important}',
@@ -202,7 +203,7 @@
     '@keyframes gh-rel-flash{0%{box-shadow:0 0 0 3px var(--borderColor-accent-emphasis,#0969da)}100%{box-shadow:0 0 0 3px transparent}}',
     '.gh-rel-flash{animation:gh-rel-flash .8s ease-out 2}',
     '.gh-rel-stable-status{padding:12px 16px;font-size:13px;color:var(--fgColor-muted,#59636e)}',
-    '@media (max-width:640px){.gh-rel-panel{width:calc(100vw - 16px);width:calc(100dvw - 16px);width:calc(100svw - 16px);height:min(92vh,920px);height:min(92dvh,920px);height:min(92svh,920px)}.gh-rel-body{padding:16px 14px 24px}}'
+    '@media (max-width:640px){.gh-rel-panel{width:min(940px,calc(100% - 16px));height:min(92vh,920px);height:min(92dvh,920px);height:min(92svh,920px);height:min(92%,920px)}.gh-rel-body{padding:16px 14px 24px}}'
   ].join('\n');
 
   function ensureStyle() {
