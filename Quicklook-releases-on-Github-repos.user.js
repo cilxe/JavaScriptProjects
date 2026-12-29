@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.9
+// @version      1.2.10
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -200,6 +200,9 @@
     '.gh-rel-latest-btn{margin-left:auto;font-family:inherit;cursor:pointer;white-space:nowrap}',
     '.gh-rel-latest-btn:hover{filter:brightness(.96)}',
     '.gh-rel-latest-btn:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
+    '.gh-rel-assets-jump-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:6px;padding:0;vertical-align:middle;color:var(--fgColor-muted,#59636e);background:transparent;border:1px solid var(--borderColor-default,#d1d9e0);border-radius:6px;cursor:pointer;flex:none}',
+    '.gh-rel-assets-jump-btn:hover{color:var(--fgColor-default,#1f2328);background:var(--bgColor-muted,#f6f8fa)}',
+    '.gh-rel-assets-jump-btn:focus-visible{outline:2px solid var(--borderColor-accent-emphasis,#0969da);outline-offset:1px}',
     '@keyframes gh-rel-flash{0%{box-shadow:0 0 0 3px var(--borderColor-accent-emphasis,#0969da)}100%{box-shadow:0 0 0 3px transparent}}',
     '.gh-rel-flash{animation:gh-rel-flash .8s ease-out 2}',
     '.gh-rel-stable-status{padding:12px 16px;font-size:13px;color:var(--fgColor-muted,#59636e)}',
@@ -567,11 +570,14 @@
       checkbox.dataset.ghAssetLink = link.href;
       checkbox.addEventListener('change', function () { syncAssetTools(li); });
       li.addEventListener('pointerdown', function (event) {
+        if (isTouchPointer(event)) return;
         if (event.target.closest('a,button,input,select,textarea,label,[role="button"]')) return;
         startAssetDrag(li, checkbox, event);
       });
       li.addEventListener('click', function (event) {
         if (suppressNextAssetClick) return;
+        // Ignore the click synthesized at the end of a scroll gesture on touch devices.
+        if (assetScrollGuardUntil > Date.now()) return;
         var target = event.target;
         if (target.closest('a,button,input,select,textarea,label,[role="button"]')) return;
         if (event.detail > 0 && event.detail % 2 === 0) return;
@@ -601,6 +607,35 @@
 
   var assetDragState = null;
   var suppressNextAssetClick = false;
+  var assetTouchStart = null;
+  var assetScrollGuardUntil = 0;
+  var ASSET_TAP_SLOP_PX = 12;
+
+  function noteAssetTouchStart(event) {
+    if (!isTouchPointer(event)) return;
+    assetTouchStart = { x: event.clientX, y: event.clientY, t: Date.now() };
+  }
+
+  function armAssetScrollGuard(event) {
+    // Only a real swipe arms the guard: a tap with a few px of finger drift must
+    // still register as a click, or blank-space taps on touch devices never toggle.
+    if (!assetTouchStart) {
+      if (event && isTouchPointer(event)) {
+        assetTouchStart = { x: event.clientX, y: event.clientY, t: Date.now() };
+      }
+      return;
+    }
+    if (!event) return;
+    var dx = event.clientX - assetTouchStart.x;
+    var dy = event.clientY - assetTouchStart.y;
+    if (Math.sqrt(dx * dx + dy * dy) > ASSET_TAP_SLOP_PX) {
+      assetScrollGuardUntil = Date.now() + 400;
+    }
+  }
+
+  function clearAssetTouchStart() {
+    assetTouchStart = null;
+  }
 
   function finishAssetDrag() {
     if (!assetDragState) return;
@@ -644,7 +679,14 @@
     if (target) applyAssetDragTarget(target);
   }
 
+  function isTouchPointer(event) {
+    return !!event && (event.pointerType === 'touch' || event.pointerType === 'pen');
+  }
+
   function startAssetDrag(li, checkbox, event) {
+    // Touch/pen never starts a drag-select: on mobile a swipe is page scrolling,
+    // and toggling only happens on a plain tap (the click handler below).
+    if (isTouchPointer(event)) return;
     if (!event || (event.button !== undefined && event.button !== 0)) return;
     var value = !checkbox.checked;
     // Apply the starting row immediately. Previously it was only recorded and
@@ -713,6 +755,93 @@
       textarea.remove();
     }
     done();
+  }
+
+  var JUMP_TO_ASSETS_ICON_SVG = '<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M2.5 2.75a.75.75 0 0 1 .75-.75h9.5a.75.75 0 0 1 .75.75v2.19c0 .414-.336.75-.75.75H3.25a.75.75 0 0 1-.75-.75V2.75Zm0 4.5a.75.75 0 0 1 .75-.75h9.5a.75.75 0 0 1 .75.75v1.5a1.75 1.75 0 0 1-1.75 1.75H4.25A1.75 1.75 0 0 1 2.5 8.75v-1.5Zm4.19 3.97a.75.75 0 0 1 1.06 0l.94.94a.75.75 0 0 1-1.06 1.06l-.94-.94a.75.75 0 0 1 0-1.06Z"></path></svg>';
+
+  function findAssetsDetails(section) {
+    var detailsList = section.querySelectorAll('details');
+    for (var i = 0; i < detailsList.length; i++) {
+      if (assetsSummaryOf(detailsList[i])) return detailsList[i];
+    }
+    return null;
+  }
+
+  function scrollElementIntoModalBody(el) {
+    if (!modalBodyEl || !el) return false;
+    if (!modalBodyEl.contains(el)) return false;
+    var bodyRect = modalBodyEl.getBoundingClientRect();
+    var elRect = el.getBoundingClientRect();
+    var top = modalBodyEl.scrollTop + (elRect.top - bodyRect.top) - 12;
+    modalBodyEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    return true;
+  }
+
+  function jumpToReleaseAssets(section) {
+    if (!section || !modalBodyEl || !modalBodyEl.contains(section)) return;
+    var details = findAssetsDetails(section);
+    if (!details) return;
+    if (!details.open) details.open = true;
+    // Assets are filled asynchronously; keep retrying briefly so the jump
+    // lands after the fragment has rendered and the section has grown.
+    var attempts = 0;
+    var tryScroll = function () {
+      scrollElementIntoModalBody(details);
+      if (attempts < 12) {
+        attempts++;
+        setTimeout(tryScroll, 120);
+      }
+    };
+    requestAnimationFrame(tryScroll);
+  }
+
+  function addAssetsJumpButton(section) {
+    if (!section || section.querySelector(':scope > .gh-rel-assets-jump-btn')) return;
+    var titleLink = section.querySelector('a[href*="/releases/tag/"]');
+    if (!titleLink) return;
+    // The visible label container is the span right after the title link.
+    // Mobile duplicates use d-md-none wrappers; skip those.
+    var labelWrap = null;
+    var labels = section.querySelectorAll('span.Label');
+    for (var i = 0; i < labels.length; i++) {
+      var txt = (labels[i].textContent || '').trim();
+      if (txt !== 'Latest' && txt !== 'Pre-release') continue;
+      var cls = labels[i].className || '';
+      if (cls.indexOf('d-md-none') !== -1) continue;
+      if (cls.indexOf('d-none') !== -1 && cls.indexOf('d-md-inline-block') === -1) continue;
+      labelWrap = labels[i].closest('span') || labels[i].parentElement;
+      if (labelWrap && titleLink.closest('span') !== labelWrap) break;
+      labelWrap = null;
+    }
+    if (!labelWrap) {
+      var span = titleLink.parentElement;
+      labelWrap = span && span.nextElementSibling;
+    }
+    if (!labelWrap) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gh-rel-assets-jump-btn';
+    btn.innerHTML = JUMP_TO_ASSETS_ICON_SVG;
+    btn.title = 'Jump to Assets';
+    btn.setAttribute('aria-label', 'Jump to Assets');
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      jumpToReleaseAssets(section);
+    });
+    labelWrap.insertBefore(btn, labelWrap.firstChild);
+  }
+
+  function addAssetsJumpButtons(root) {
+    if (!root) return;
+    var sections = [];
+    if (root.matches && root.matches('section[data-release-anchor]')) sections.push(root);
+    Array.prototype.forEach.call(root.querySelectorAll('section[data-release-anchor]'), function (s) { sections.push(s); });
+    sections.forEach(addAssetsJumpButton);
+    // Single-release view: the Box itself is the section root.
+    if (!sections.length && root.querySelector && root.querySelector('[data-test-selector="body-content"]')) {
+      addAssetsJumpButton(root);
+    }
   }
 
   function addAssetTools(details) {
@@ -1067,6 +1196,7 @@
       scan.firstShown = true;
       if (scan.statusEl) scan.statusEl.remove();
       flashAndScroll(idx);
+      addAssetsJumpButtons(section);
     }
     return idx;
   }
@@ -1390,6 +1520,14 @@
     modalBodyEl = document.createElement('div');
     modalBodyEl.className = 'gh-rel-body';
     modalBodyEl.addEventListener('scroll', onStableScroll, { passive: true });
+    modalBodyEl.addEventListener('touchmove', armAssetScrollGuard, { passive: true });
+    modalBodyEl.addEventListener('pointermove', function (e) { if (isTouchPointer(e)) armAssetScrollGuard(e); }, { passive: true });
+    modalBodyEl.addEventListener('pointerdown', noteAssetTouchStart, { passive: true });
+    modalBodyEl.addEventListener('touchstart', noteAssetTouchStart, { passive: true });
+    modalBodyEl.addEventListener('pointerup', clearAssetTouchStart, { passive: true });
+    modalBodyEl.addEventListener('pointercancel', clearAssetTouchStart, { passive: true });
+    modalBodyEl.addEventListener('touchend', clearAssetTouchStart, { passive: true });
+    modalBodyEl.addEventListener('touchcancel', clearAssetTouchStart, { passive: true });
 
     // Drawer scrim + left navigation drawer (Releases / Tags + On this page)
     modalDrawerScrimEl = document.createElement('div');
@@ -1475,6 +1613,7 @@
     modalBodyEl.appendChild(clone);
     modalBodyEl.scrollTop = 0;
     modalTargets = getScrollTargets(clone, kind);
+    if (kind !== 'tags') addAssetsJumpButtons(clone);
     modalToc = (entry.data && entry.data.toc) || [];
     updateViewChrome(repo, kind);
     rebuildToc();
