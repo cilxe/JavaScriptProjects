@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.11
+// @version      1.2.12
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -802,6 +802,23 @@
     return style.visibility !== 'hidden' && style.display !== 'none';
   }
 
+  function findReleaseTitleLink(section) {
+    // Anchor on the release title (its tag link) rather than on the
+    // "Latest" / "Pre-release" pills: only the newest stable and newest
+    // prerelease releases carry those pills, every other release has neither.
+    var link = section.querySelector('a[href*="/releases/tag/"]');
+    if (link) return link;
+    // Single-release view: no data-release-anchor wrapper and possibly no tag link.
+    var body = section.querySelector('[data-test-selector="body-content"]');
+    if (!body) return null;
+    var box = body.closest('.Box') || body.closest('section') || section;
+    var candidates = box.querySelectorAll('a[href*="/releases/tag/"], h1, h2, h3');
+    for (var i = 0; i < candidates.length; i++) {
+      if (box.contains(candidates[i])) return candidates[i];
+    }
+    return null;
+  }
+
   function findVisibleReleaseLabel(section) {
     // GitHub renders the Latest / Pre-release pill twice (desktop and mobile
     // markup, one hidden by d-none / d-md-none), so pick the one actually shown.
@@ -817,12 +834,6 @@
 
   function addAssetsJumpButton(section) {
     if (!section || section.querySelector('.gh-rel-assets-jump-btn')) return;
-    var label = findVisibleReleaseLabel(section);
-    if (!label) return;
-    var anchor = label.closest('a');
-    var before = anchor && section.contains(anchor) ? anchor : label;
-    var parent = before.parentElement;
-    if (!parent) return;
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'gh-rel-assets-jump-btn';
@@ -834,7 +845,30 @@
       e.stopPropagation();
       jumpToReleaseAssets(section);
     });
-    parent.insertBefore(btn, before);
+
+    // Only the newest stable and newest prerelease carry a Latest / Pre-release
+    // pill, so use it as the anchor when it is actually visible; otherwise fall
+    // back to the release title so every release still gets the button.
+    var label = findVisibleReleaseLabel(section);
+    if (label) {
+      var pillAnchor = label.closest('a');
+      var before = pillAnchor && section.contains(pillAnchor) ? pillAnchor : label;
+      var pillParent = before.parentElement;
+      if (pillParent) {
+        // put the button just before the pill (or its link wrapper)
+        pillParent.insertBefore(btn, before);
+        return;
+      }
+    }
+
+    var anchor = findReleaseTitleLink(section);
+    if (!anchor) return;
+    var titleSpan = anchor.closest('span') || anchor;
+    var titleRow = titleSpan.parentElement;
+    if (!titleRow) return;
+    // No visible pill: place the button right after the title (same slot the
+    // pill would occupy), so all releases line up consistently.
+    titleRow.insertBefore(btn, titleSpan.nextSibling);
   }
 
   function addAssetsJumpButtons(root) {
