@@ -7,7 +7,7 @@
 // @icon64       https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg
 // @updateURL    https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
 // @downloadURL  https://raw.githubusercontent.com/cilxe/JavaScriptProjects/main/Quicklook-releases-on-Github-repos.user.js
-// @version      1.2.10
+// @version      1.2.11
 // @description  Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:en Add a Releases button next to the Public label on a GitHub repository home page; clicking it opens a centered modal showing the Releases page (preloaded with the home page)
 // @description:zh-CN 在 GitHub 仓库首页的 Public 标签旁添加一个 Releases 按钮；点击后会弹出一个居中显示的模态框，直接展示 Releases 页面（该页面已随首页一起预加载）。
@@ -795,29 +795,34 @@
     requestAnimationFrame(tryScroll);
   }
 
-  function addAssetsJumpButton(section) {
-    if (!section || section.querySelector(':scope > .gh-rel-assets-jump-btn')) return;
-    var titleLink = section.querySelector('a[href*="/releases/tag/"]');
-    if (!titleLink) return;
-    // The visible label container is the span right after the title link.
-    // Mobile duplicates use d-md-none wrappers; skip those.
-    var labelWrap = null;
-    var labels = section.querySelectorAll('span.Label');
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.getClientRects().length === 0) return false;
+    var style = window.getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  }
+
+  function findVisibleReleaseLabel(section) {
+    // GitHub renders the Latest / Pre-release pill twice (desktop and mobile
+    // markup, one hidden by d-none / d-md-none), so pick the one actually shown.
+    var labels = section.querySelectorAll('span.Label, span[class*="Label--"]');
     for (var i = 0; i < labels.length; i++) {
       var txt = (labels[i].textContent || '').trim();
       if (txt !== 'Latest' && txt !== 'Pre-release') continue;
-      var cls = labels[i].className || '';
-      if (cls.indexOf('d-md-none') !== -1) continue;
-      if (cls.indexOf('d-none') !== -1 && cls.indexOf('d-md-inline-block') === -1) continue;
-      labelWrap = labels[i].closest('span') || labels[i].parentElement;
-      if (labelWrap && titleLink.closest('span') !== labelWrap) break;
-      labelWrap = null;
+      if (!isElementVisible(labels[i])) continue;
+      return labels[i];
     }
-    if (!labelWrap) {
-      var span = titleLink.parentElement;
-      labelWrap = span && span.nextElementSibling;
-    }
-    if (!labelWrap) return;
+    return null;
+  }
+
+  function addAssetsJumpButton(section) {
+    if (!section || section.querySelector('.gh-rel-assets-jump-btn')) return;
+    var label = findVisibleReleaseLabel(section);
+    if (!label) return;
+    var anchor = label.closest('a');
+    var before = anchor && section.contains(anchor) ? anchor : label;
+    var parent = before.parentElement;
+    if (!parent) return;
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'gh-rel-assets-jump-btn';
@@ -829,7 +834,7 @@
       e.stopPropagation();
       jumpToReleaseAssets(section);
     });
-    labelWrap.insertBefore(btn, labelWrap.firstChild);
+    parent.insertBefore(btn, before);
   }
 
   function addAssetsJumpButtons(root) {
@@ -1192,11 +1197,11 @@
     loadAssetsInto(section, repo).catch(function (e) {
       console.warn('[gh-releases-modal] Failed to load assets', e);
     });
+    addAssetsJumpButtons(section);
     if (!scan.firstShown) {
       scan.firstShown = true;
       if (scan.statusEl) scan.statusEl.remove();
       flashAndScroll(idx);
-      addAssetsJumpButtons(section);
     }
     return idx;
   }
