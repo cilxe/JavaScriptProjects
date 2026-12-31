@@ -93,7 +93,7 @@
   // 'refer_from', 'spm_id_from',  'dynamicspm_id_from', 'extra_jump_from'
   // 'search_source', 'bsource', 'msource', 'csource'
   // 'p2p_type', 'broadcast_type', 'event_source_type'
-  const biliParamsReg = /^(utm_|share_|spm|from_)|(From|_from|source)$/;
+  const biliParamsReg = /^(utm_|share_|spm|from_|track)|(From|_from|source)$/;
 
   const baiduParams = ['rsv_idx', 'hisfilter', 'rsf', 'rsv_pq', 'rsv_t', 'qid', // baidu
     'rsv_dl', 'oq', 'gpc', 'usm', 'tfflag', 'bs', 'rqlang', 'tn',
@@ -172,6 +172,7 @@
     Array.from(params.keys()).forEach((k) => {
       if (paramsReg.test(k)) { params.delete(k); }
     });
+    if (url.search === '') { url.search = ''; } // 去掉空查询残留的 "?"
     if (url.href !== window.location.href) {
       window.history.replaceState({}, 'Restore', url.href);
     }
@@ -1619,6 +1620,12 @@
         break; // REST:  space passport account message member t app manga show link biligame mall pay
       case /(bilibili|biligame)\.com$/.test(pageHost): //  && pagePath !== '/mall/upower-pay/'
         siteParams = bilibiliParams; paramsReg = biliParamsReg;
+        // live.bilibili.com 的 /p/html/ 内嵌页（福袋/天选 live-lottery iframe）用 from=web
+        // 区分网页端与客户端，不是跟踪参数，删掉会导致弹窗无法关闭
+        if (pageHost.endsWith('live.bilibili.com') && pagePath.includes('/p/html/')
+          && bilibiliParams.includes('from')) {
+          bilibiliParams.splice(bilibiliParams.indexOf('from'), 1);
+        }
         restoreState(bilibiliParams);
         cleanLinks(bilibiliParams);
         blockBClickEvents();
@@ -1682,6 +1689,14 @@
     });
     // eslint-disable-next-line no-undef
     GM_registerMenuCommand(addedParamsMenu, showCustomParams);
+
+    // 点击/中键/回车打开链接前，同步清理即将跳转的地址（覆盖后渲染、未绑定监听的链接）
+    const cleanClickTarget = (e) => {
+      const el = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (el && hostRegex.test(el.hostname)) { cleanLinks(siteParams); }
+    };
+    doc.addEventListener('pointerdown', cleanClickTarget, true);
+    doc.addEventListener('click', cleanClickTarget, true);
 
     window.addEventListener('urlchange', () => {
       restoreState(siteParams);
